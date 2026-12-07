@@ -206,9 +206,23 @@ components:
           description: |
             `speed_kmh` (byte times 2; raw 0xFF is omitted), `rpm` (byte times 100),
             `ambient_c`, `coolant_c`, `odometer_km`, `ignition`
-            (0 off, 1 accessory, 2 run, 3 start), or `fuel_l`
-            (litres; cluster byte 0 is empty and 255 is a full `tank_litres`).
-          enum: [speed_kmh, rpm, ambient_c, coolant_c, odometer_km, ignition, fuel_l]
+            (0 off, 1 accessory, 2 run, 3 start), `fuel_l`
+            (litres; cluster byte 0 is empty and 255 is a full `tank_litres`),
+            or MK4 navigation telematics `lat_deg`, `lon_deg`, `altitude_m`
+            (decimal degrees and metres; emitted only when the nav reports a fix).
+          enum:
+            [
+              speed_kmh,
+              rpm,
+              ambient_c,
+              coolant_c,
+              odometer_km,
+              ignition,
+              fuel_l,
+              lat_deg,
+              lon_deg,
+              altitude_m,
+            ]
         value:
           type: number
     Frame:

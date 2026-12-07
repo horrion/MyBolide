@@ -18,6 +18,9 @@ def test_contract_lists_the_sync_routes():
         "next_after",
         "raw_hex",
         "speed_kmh",
+        "lat_deg",
+        "lon_deg",
+        "altitude_m",
     ):
         assert field in text
     assert SERVICE_UUID in text

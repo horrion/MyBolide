@@ -1,6 +1,11 @@
+import pytest
+
 from mybolide.decode import decode_frame
 
 from tests.support import parse_one
+
+# Wilhelm TEL/0xA2 example: fix, 37°51'21.4" S, 145°02'29.7" E, 46 m.
+MK4_GPS = "7F14C8A201003751214101450229700046000002124F"
 
 
 def _values(hex_text: str) -> dict[str, float]:
@@ -38,6 +43,22 @@ def test_coolant_extension():
 
 def test_non_ike_frame_has_no_signals():
     assert decode_frame(parse_one("50046832111F")) == []
+
+
+def test_mk4_telematics_coordinates():
+    values = _values(MK4_GPS)
+    assert values["lat_deg"] == pytest.approx(-(37 + 51 / 60 + 21.4 / 3600))
+    assert values["lon_deg"] == pytest.approx(145 + 2 / 60 + 29.7 / 3600)
+    assert values["altitude_m"] == 46.0
+
+
+def test_mk4_coordinates_without_a_fix_are_ignored():
+    # Same layout as the Wilhelm example, but GPS fix byte 00.
+    assert _values("7F14C8A200003751214101450229700046000002124E") == {}
+
+
+def test_mk4_coordinates_reject_bad_bcd():
+    assert _values("7F14C8A20100375121A10145022970004600000212AF") == {}
 
 
 def test_extended_sensors_frame_reports_fuel_in_litres():

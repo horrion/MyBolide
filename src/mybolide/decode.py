@@ -1,7 +1,7 @@
-"""Decode the IKE broadcasts that are worth graphing.
+"""Decode the iBus broadcasts that are worth graphing.
 
 Everything else is kept as a raw frame and is not turned into a signal.
-Formulas follow published IKE reconstructions, checked against captured frames:
+Formulas follow published reconstructions, checked against captured frames:
 
 - Speed and RPM: byte * 2 km/h and byte * 100 rpm. Speed 0xFF is invalid.
 - Temperature: signed Celsius. Coolant 0x7F is an escape for values above 126.
@@ -13,6 +13,8 @@ Formulas follow published IKE reconstructions, checked against captured frames:
 - Fuel: extended sensors broadcast, byte 7, 0 empty through 255 full. Litres
   are that fraction of ``tank_litres``. Clusters from before about 2000 omit
   the byte, and those frames stay raw.
+- MK4 navigation telematics coordinates (command 0xA2 from nav 0x7F): BCD
+  latitude, longitude, and altitude. Frames without a GPS fix are ignored.
 """
 
 from __future__ import annotations
@@ -22,6 +24,8 @@ from dataclasses import dataclass
 from mybolide.parser import Frame
 
 IKE = 0x80
+NAV = 0x7F
+TELEMATICS_COORDINATES = 0xA2
 
 
 @dataclass(frozen=True, slots=True)
@@ -47,7 +51,11 @@ LINEAR_FIELDS: tuple[LinearField, ...] = (
 
 
 def decode_frame(frame: Frame, *, tank_litres: float = 63.0) -> list[Signal]:
-    if frame.source != IKE or frame.command is None:
+    if frame.command is None:
+        return []
+    if frame.source == NAV and frame.command == TELEMATICS_COORDINATES:
+        return _telematics_coordinates(frame.payload)
+    if frame.source != IKE:
         return []
     signals: list[Signal] = []
     payload = frame.payload
@@ -67,6 +75,57 @@ def decode_frame(frame: Frame, *, tank_litres: float = 63.0) -> list[Signal]:
     elif frame.command == 0x13:
         signals.extend(_fuel(payload, tank_litres))
     return signals
+
+
+def _telematics_coordinates(payload: bytes) -> list[Signal]:
+    """MK4 Telematics Coordinates. Wilhelm TEL/0xA2."""
+    if len(payload) < 13:
+        return []
+    if payload[0] != 0x01:
+        # No fix: coordinates may be stale zeros. Keep the raw frame only.
+        return []
+    latitude = _bcd_coordinate(payload[1:6])
+    longitude = _bcd_coordinate(payload[6:11])
+    altitude = _bcd_int(payload[11:13])
+    if latitude is None or longitude is None or altitude is None:
+        return []
+    return [
+        Signal("lat_deg", latitude),
+        Signal("lon_deg", longitude),
+        Signal("altitude_m", float(altitude)),
+    ]
+
+
+def _bcd_coordinate(data: bytes) -> float | None:
+    """Five bytes: degrees (2), minutes, seconds, tenths+hemisphere."""
+    if len(data) != 5:
+        return None
+    degrees = _bcd_int(data[0:2])
+    minutes = _bcd_int(data[2:3])
+    seconds = _bcd_int(data[3:4])
+    if degrees is None or minutes is None or seconds is None:
+        return None
+    tenths = (data[4] >> 4) & 0x0F
+    hemisphere = data[4] & 0x0F
+    if tenths > 9 or hemisphere not in (0, 1):
+        return None
+    if minutes > 59 or seconds > 59:
+        return None
+    decimal = degrees + minutes / 60.0 + (seconds + tenths / 10.0) / 3600.0
+    if hemisphere == 1:
+        decimal = -decimal
+    return decimal
+
+
+def _bcd_int(data: bytes) -> int | None:
+    value = 0
+    for byte in data:
+        high = (byte >> 4) & 0x0F
+        low = byte & 0x0F
+        if high > 9 or low > 9:
+            return None
+        value = value * 100 + high * 10 + low
+    return value
 
 
 def _temperature(payload: bytes) -> list[Signal]:

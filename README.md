@@ -1,12 +1,12 @@
 # MyBolide iBus logger
 
-A listen-only service for a Raspberry Pi. It reads a Resler-style BMW iBus USB adapter, keeps every frame on disk, and decodes the instrument-cluster values an iPhone can graph later. The phone pulls the cache and acknowledges it. Until that ack, nothing is deleted, apart from a disk cap that protects the SD card.
+A listen-only service for a Raspberry Pi. It reads a Resler-style BMW iBus USB adapter, keeps every frame on disk, and decodes the instrument-cluster and MK4 navigation values an iPhone can graph later. The phone pulls the cache and acknowledges it. Until that ack, nothing is deleted, apart from a disk cap that protects the SD card.
 
-The iPhone app is not in this repo. The contract it will use is [openapi.yaml](openapi.yaml).
+The same time series is meant for a later video-editor plugin: overlay speed, RPM, and GPS on track-day or open-road footage. The iPhone app is not in this repo. The contract it will use is [openapi.yaml](openapi.yaml).
 
 ## What is recorded
 
-Every checksum-valid frame is stored. These cluster broadcasts also become graph series:
+Every checksum-valid frame is stored. These broadcasts also become graph series:
 
 | Signal | Meaning |
 | --- | --- |
@@ -16,8 +16,18 @@ Every checksum-valid frame is stored. These cluster broadcasts also become graph
 | `odometer_km` | Little-endian kilometres. |
 | `ignition` | 0 off, 1 accessory, 2 run, 3 start. |
 | `fuel_l` | Litres in the tank. The cluster sends 0 for empty and 255 for full; litres are that fraction of `tank_litres`. |
+| `lat_deg`, `lon_deg` | Decimal degrees from the MK4 navigation computer. South and west are negative. |
+| `altitude_m` | Metres above sea level from the same MK4 telematics frame. |
 
 Buttons, lights, radio, and locks stay in the raw frame log. Boost, fuel trims, and other engine PIDs are not on this bus. Clusters built before about 2000 often leave fuel off the bus; those frames are still stored, without a `fuel_l` sample. Set `tank_litres` to the car's full-tank capacity.
+
+### MK4 GPS
+
+The MK4 nav (source `0x7F`) puts Telematics Coordinates on the bus as command `0xA2`, usually to the telephone (`0xC8`), about every 30 seconds. Filter for frames that start with `7F 14 C8 A2`. The first byte after `A2` is the fix flag: `01` means a fix, `00` means none. Without a fix the coordinates may be stale or zero, so those frames stay raw and do not emit `lat_deg`, `lon_deg`, or `altitude_m`. Degrees, minutes, seconds, and altitude are BCD; the low nibble of the tenths byte is N/S or E/W.
+
+Thirty seconds is enough to log where the car was and to place a track on a map. It is too slow for live turn-by-turn or for a dense video overlay path. There is no documented on-demand poll. For denser GPS later, add a cheap USB or serial receiver beside this logger. Street names live in the related `0xA4` Telematics Location text message and are not decoded yet.
+
+`mono_ms` and `wall_ms` on every signal row are the timeline a video plugin should sync to. Cluster speed and RPM update far more often than the nav fix; use those for the HUD numbers and the GPS points for the path.
 
 The service never writes to the serial port. It opens the adapter read-only.
 
